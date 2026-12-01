@@ -132,7 +132,7 @@
             ref="fieldsets[]"
             {{ option_id_attribute }}
           >
-            <legend class="variant-option__legend{% if option_name_downcase contains 'size' %} variant-option__legend--has-size-chart{% endif %}">
+            <legend class="variant-option__legend{% if option_name_downcase contains 'size' %} variant-option__legend--has-size-chart{% endif %}{% if has_option_variant_images %} variant-option__legend--has-slider{% endif %}">
               <span class="variant-option__legend-label">
                 {{ product_option.name | escape -}}
                 {%- if variant_style == 'swatch' or has_option_variant_images -%}
@@ -157,7 +157,36 @@
                   <span>{{ block_settings.size_chart_button_text | default: "Size Chart" }}</span>
                 </button>
               {%- endif -%}
+              {%- if has_option_variant_images and product_option.values.size > 1 -%}
+                <span class="variant-option__slider-controls" data-key="variant-slider-controls-{{ product_option.position }}">
+                  <button
+                    type="button"
+                    class="variant-option__slider-btn"
+                    data-slider-prev
+                    aria-label="Scroll {{ product_option.name | escape }} left"
+                    disabled
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="15 18 9 12 15 6"></polyline>
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    class="variant-option__slider-btn"
+                    data-slider-next
+                    aria-label="Scroll {{ product_option.name | escape }} right"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polyline points="9 18 15 12 9 6"></polyline>
+                    </svg>
+                  </button>
+                </span>
+              {%- endif -%}
             </legend>
+            {% if has_option_variant_images %}
+              <div class="variant-option__slider-wrap" data-key="variant-option-slider-{{ product_option.position }}">
+                <div class="variant-option__items" data-key="variant-option-items-{{ product_option.position }}">
+            {% endif %}
             {%- for product_option_value in product_option.values -%}
               {% if product_option_value.size > longest_value and option_id_attribute %}
                 {% assign longest_value = product_option_value.size %}
@@ -278,6 +307,15 @@
                 {% endunless %}
               </label>
             {%- endfor -%}
+            {% if has_option_variant_images %}
+                </div>
+                {% if product_option.values.size > 1 %}
+                  <div class="variant-option__slider-progress" data-key="variant-option-progress-{{ product_option.position }}" aria-hidden="true">
+                    <span class="variant-option__slider-progress-bar"></span>
+                  </div>
+                {% endif %}
+              </div>
+            {% endif %}
             {% if option_id_attribute %}
               {% style %}
                 [data-option-id="{{ fieldset_id }}"] {

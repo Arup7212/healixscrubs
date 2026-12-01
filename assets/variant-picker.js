@@ -29,7 +29,10 @@ export default class VariantPicker extends Component {
   /** @type {HTMLInputElement[][]} */
   #radios = [];
 
-  #resizeObserver = new ResizeNotifier(() => this.updateVariantPickerCss());
+  #resizeObserver = new ResizeNotifier(() => {
+    this.updateVariantPickerCss();
+    this.updateVariantSliders();
+  });
 
   connectedCallback() {
     super.connectedCallback();
@@ -46,7 +49,14 @@ export default class VariantPicker extends Component {
     });
 
     this.addEventListener('change', this.variantChanged.bind(this));
+    this.addEventListener('click', this.#handleSliderClick);
+    this.addEventListener('scroll', this.#handleSliderScroll, { capture: true, passive: true });
     this.#resizeObserver.observe(this);
+
+    requestAnimationFrame(() => {
+      this.scrollSelectedSliderOptionIntoView();
+      this.updateVariantSliders();
+    });
   }
 
   disconnectedCallback() {
@@ -468,8 +478,111 @@ export default class VariantPicker extends Component {
       },
     });
     this.updateVariantPickerCss();
+    this.updateVariantSliders();
 
     return newProduct;
+  }
+
+  /**
+   * Handles clicks on mobile variant slider prev/next controls.
+   * @param {Event} event
+   */
+  #handleSliderClick = (event) => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest('[data-slider-prev], [data-slider-next]');
+    if (!(button instanceof HTMLButtonElement)) return;
+
+    const fieldset = button.closest('.variant-option--has-variant-images');
+    const track = fieldset?.querySelector('.variant-option__items');
+    if (!(track instanceof HTMLElement)) return;
+
+    const direction = button.hasAttribute('data-slider-prev') ? -1 : 1;
+    const step = Math.max(160, Math.round(track.clientWidth * 0.72));
+    track.scrollBy({ left: direction * step, behavior: 'smooth' });
+  };
+
+  /**
+   * Updates slider UI state on horizontal scroll.
+   * @param {Event} event
+   */
+  #handleSliderScroll = (event) => {
+    if (!(event.target instanceof HTMLElement) || !event.target.classList.contains('variant-option__items')) return;
+    const fieldset = event.target.closest('.variant-option--has-variant-images');
+    if (fieldset instanceof HTMLElement) {
+      this.#updateSliderState(fieldset);
+    }
+  };
+
+  /**
+   * Horizontally scrolls an initially selected off-screen option into view without scrolling the page.
+   */
+  scrollSelectedSliderOptionIntoView() {
+    const fieldsets = this.querySelectorAll('.variant-option--has-variant-images');
+    fieldsets.forEach((fieldset) => {
+      const track = fieldset.querySelector('.variant-option__items');
+      if (!(track instanceof HTMLElement) || track.scrollWidth <= track.clientWidth + 2) return;
+
+      const checkedInput = track.querySelector('input:checked');
+      const checkedLabel = checkedInput?.closest('.variant-option__button-label');
+      if (!(checkedLabel instanceof HTMLElement)) return;
+
+      const labelLeft = checkedLabel.offsetLeft;
+      const labelRight = labelLeft + checkedLabel.offsetWidth;
+      if (labelLeft < track.scrollLeft || labelRight > track.scrollLeft + track.clientWidth) {
+        track.scrollLeft = Math.max(0, labelLeft - (track.clientWidth - checkedLabel.offsetWidth) / 2);
+      }
+    });
+  }
+
+  /**
+   * Updates all mobile variant sliders inside this picker.
+   */
+  updateVariantSliders() {
+    const fieldsets = this.querySelectorAll('.variant-option--has-variant-images');
+    fieldsets.forEach((fieldset) => {
+      if (fieldset instanceof HTMLElement) {
+        this.#updateSliderState(fieldset);
+      }
+    });
+  }
+
+  /**
+   * Syncs arrows, fade edges, and progress bar for a single variant slider fieldset.
+   * @param {HTMLElement} fieldset
+   */
+  #updateSliderState(fieldset) {
+    const sliderWrap = fieldset.querySelector('.variant-option__slider-wrap');
+    const track = fieldset.querySelector('.variant-option__items');
+    if (!(sliderWrap instanceof HTMLElement) || !(track instanceof HTMLElement)) return;
+
+    const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+    const isScrollable = maxScroll > 2;
+
+    fieldset.dataset.sliderScrollable = String(isScrollable);
+    sliderWrap.dataset.canScrollLeft = String(isScrollable && track.scrollLeft > 4);
+    sliderWrap.dataset.canScrollRight = String(isScrollable && track.scrollLeft < maxScroll - 4);
+
+    const prevBtn = fieldset.querySelector('[data-slider-prev]');
+    const nextBtn = fieldset.querySelector('[data-slider-next]');
+    if (prevBtn instanceof HTMLButtonElement) {
+      prevBtn.disabled = !isScrollable || track.scrollLeft <= 4;
+    }
+    if (nextBtn instanceof HTMLButtonElement) {
+      nextBtn.disabled = !isScrollable || track.scrollLeft >= maxScroll - 4;
+    }
+
+    const progressTrack = fieldset.querySelector('.variant-option__slider-progress');
+    const progressBar = fieldset.querySelector('.variant-option__slider-progress-bar');
+    if (progressTrack instanceof HTMLElement && progressBar instanceof HTMLElement && isScrollable) {
+      const progressWidth = progressTrack.clientWidth;
+      if (progressWidth > 0) {
+        const barWidth = Math.max(36, Math.round((track.clientWidth / track.scrollWidth) * progressWidth));
+        const ratio = maxScroll > 0 ? Math.min(1, Math.max(0, track.scrollLeft / maxScroll)) : 0;
+        const offsetX = ratio * (progressWidth - barWidth);
+        progressBar.style.width = `${barWidth}px`;
+        progressBar.style.transform = `translateX(${offsetX}px)`;
+      }
+    }
   }
 
   updateVariantPickerCss() {
