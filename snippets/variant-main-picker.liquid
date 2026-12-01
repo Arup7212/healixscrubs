@@ -108,17 +108,34 @@
             {%- endif -%}
           </div>
         {%- elsif variant_style == 'swatch' or block_settings.variant_style == 'buttons' -%}
+          {%- liquid
+            assign option_name_downcase = product_option.name | downcase
+            assign option_key = 'option' | append: product_option.position
+            assign show_variant_images_for_option = false
+            unless option_name_downcase contains 'size' or option_name_downcase contains 'inseam' or option_name_downcase contains 'length'
+              assign show_variant_images_for_option = true
+            endunless
+
+            assign has_option_variant_images = false
+            if show_variant_images_for_option and variant_style != 'swatch'
+              for variant in product_resource.variants
+                if variant.featured_media != blank
+                  assign has_option_variant_images = true
+                  break
+                endif
+              endfor
+            endif
+          -%}
           <fieldset
-            class="variant-option variant-option--buttons{% if variant_style == 'swatch' %} variant-option--swatches{% else %} variant-option--{{ settings.variant_button_width }}{% endif %}"
+            class="variant-option variant-option--buttons{% if variant_style == 'swatch' %} variant-option--swatches{% else %} variant-option--{{ settings.variant_button_width }}{% if has_option_variant_images %} variant-option--has-variant-images{% endif %}{% endif %}"
             data-fieldset-index="{{ fieldset_index }}"
             ref="fieldsets[]"
             {{ option_id_attribute }}
           >
-            {%- assign option_name_downcase = product_option.name | downcase -%}
             <legend class="variant-option__legend{% if option_name_downcase contains 'size' %} variant-option__legend--has-size-chart{% endif %}">
               <span class="variant-option__legend-label">
                 {{ product_option.name | escape -}}
-                {%- if variant_style == 'swatch' -%}
+                {%- if variant_style == 'swatch' or has_option_variant_images -%}
                   <span class="variant-option__swatch-value">{{ product_option.selected_value }}</span>
                 {%- endif %}
               </span>
@@ -145,8 +162,33 @@
               {% if product_option_value.size > longest_value and option_id_attribute %}
                 {% assign longest_value = product_option_value.size %}
               {% endif %}
+              {% liquid
+                assign option_variant_image = nil
+                if show_variant_images_for_option
+                  assign option_variant_image = product_option_value.variant.featured_media
+                  if option_variant_image == blank and product_option_value.product_url
+                    assign option_variant_image = product_option_value.variant.product.featured_media
+                  endif
+                  if option_variant_image == blank
+                    assign fallback_variant_image = nil
+                    for variant in product_resource.variants
+                      if variant[option_key] == product_option_value.name and variant.featured_media != blank
+                        if variant.available
+                          assign option_variant_image = variant.featured_media
+                          break
+                        elsif fallback_variant_image == blank
+                          assign fallback_variant_image = variant.featured_media
+                        endif
+                      endif
+                    endfor
+                    if option_variant_image == blank
+                      assign option_variant_image = fallback_variant_image
+                    endif
+                  endif
+                endif
+              %}
               <label
-                class="variant-option__button-label{% if variant_style == 'swatch' %} variant-option__button-label--has-swatch{% endif %}"
+                class="variant-option__button-label{% if variant_style == 'swatch' %} variant-option__button-label--has-swatch{% elsif has_option_variant_images %} variant-option__button-label--has-image{% endif %}"
               >
                 <input
                   type="radio"
@@ -176,7 +218,7 @@
                 >
                 {% if variant_style == 'swatch' %}
                   {% liquid
-                    assign featured_media = product_option_value.variant.featured_media
+                    assign featured_media = option_variant_image | default: product_option_value.variant.featured_media
 
                     # If the variant has no featured media, and we have a combined listing product, then fall back to
                     # using the featured media of the child product that is linked to this option value.
@@ -191,11 +233,38 @@
                     mode: 'unscaled'
                   %}
                 {% else %}
-                  {% if product_option_value.available == true %}
+                  {% unless has_option_variant_images %}
+                    {% if product_option_value.available == true %}
+                      <span
+                        class="variant-option__button-label__pill"
+                        data-key="variant-option-pill"
+                      ></span>
+                    {% endif %}
+                  {% endunless %}
+                  {% if has_option_variant_images %}
                     <span
-                      class="variant-option__button-label__pill"
-                      data-key="variant-option-pill"
-                    ></span>
+                      class="variant-option__button-label__image-wrap"
+                      data-key="variant-option-image"
+                    >
+                      {% if option_variant_image != blank %}
+                        {{
+                          option_variant_image.preview_image
+                          | image_url: width: 200
+                          | image_tag:
+                            loading: 'lazy',
+                            class: 'variant-option__button-label__image',
+                            alt: product_option_value.name
+                        }}
+                      {% elsif product_option_value.swatch.color %}
+                        <span
+                          class="variant-option__button-label__image-placeholder"
+                          style="background-color: rgb({{ product_option_value.swatch.color.rgb }});"
+                        ></span>
+                      {% else %}
+                        <span class="variant-option__button-label__image-placeholder"></span>
+                      {% endif %}
+                      {% render 'strikethrough-variant', product_option: product_option_value %}
+                    </span>
                   {% endif %}
                   <span
                     class="variant-option__button-label__text"
@@ -204,7 +273,9 @@
                     {{- product_option_value | escape -}}
                   </span>
                 {% endif %}
-                {% render 'strikethrough-variant', product_option: product_option_value %}
+                {% unless has_option_variant_images %}
+                  {% render 'strikethrough-variant', product_option: product_option_value %}
+                {% endunless %}
               </label>
             {%- endfor -%}
             {% if option_id_attribute %}
