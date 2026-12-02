@@ -183,6 +183,106 @@
   additional_blocks: additional_blocks
 %}
 
+{% liquid
+  assign tryora_product = closest.product
+  assign tryora_main_image_url = ''
+  if tryora_product != blank
+    assign tryora_variant_images = tryora_product.images | where: 'attached_to_variant?', true | map: 'src'
+    assign tryora_variant_media_ids = tryora_product.variants | map: 'featured_media' | compact | map: 'id'
+    assign tryora_main_media = nil
+    for media in tryora_product.media
+      if tryora_variant_images contains media.src or tryora_variant_media_ids contains media.id
+        continue
+      endif
+      if media.media_type == 'image' or media.preview_image != blank
+        assign tryora_main_media = media
+        break
+      endif
+    endfor
+    if tryora_main_media == blank
+      assign tryora_main_media = tryora_product.featured_media | default: tryora_product.media.first
+    endif
+    if tryora_main_media != blank and tryora_main_media.preview_image != blank
+      assign tryora_main_image_url = tryora_main_media.preview_image | image_url: width: 800
+    endif
+  endif
+%}
+
+{% if tryora_product != blank %}
+  <script>
+    (function syncTryoraMainProductImage() {
+      var fallbackMainUrl = {{ tryora_main_image_url | json }};
+      var shopHost = (window.TRYORA_CONFIG && window.TRYORA_CONFIG.shopDomain) || {{ shop.permanent_domain | json }};
+
+      function normalizeUrl(rawUrl) {
+        if (!rawUrl) return '';
+        try {
+          var base = shopHost ? ('https://' + shopHost) : window.location.origin;
+          var parsed = new URL(rawUrl, base);
+          parsed.protocol = 'https:';
+          if ((parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') && shopHost) {
+            parsed.hostname = shopHost;
+            parsed.port = '';
+          }
+          parsed.searchParams.set('width', '800');
+          return parsed.href;
+        } catch (_) {
+          return rawUrl;
+        }
+      }
+
+      function getActiveMainImageUrl() {
+        var galleryImg =
+          document.querySelector('media-gallery slideshow-slide[aria-hidden="false"] img.product-media__image') ||
+          document.querySelector('media-gallery img.product-media__image');
+        var rawUrl = (galleryImg && (galleryImg.getAttribute('src') || galleryImg.currentSrc)) || fallbackMainUrl;
+        return normalizeUrl(rawUrl || fallbackMainUrl);
+      }
+
+      function applyToTryoraConfig(url) {
+        if (!url || !window.TRYORA_CONFIG) return;
+        window.TRYORA_CONFIG.garmImgUrl = url;
+        if (Array.isArray(window.TRYORA_CONFIG.imagesData)) {
+          var checkUrl = url.replace(/([?&])width=\d+/, '$1width=200');
+          window.TRYORA_CONFIG.imagesData.splice(0, window.TRYORA_CONFIG.imagesData.length, {
+            fullUrl: url,
+            checkUrl: checkUrl
+          });
+        }
+      }
+
+      function syncGarmentImage() {
+        var activeUrl = getActiveMainImageUrl();
+        if (!activeUrl) return;
+        applyToTryoraConfig(activeUrl);
+        if (typeof window.selectGarmentImage === 'function') {
+          window.selectGarmentImage(null, activeUrl);
+        } else {
+          var step1Img = document.getElementById('vestira-step1-main-img');
+          if (step1Img) {
+            step1Img.src = activeUrl.replace(/([?&])width=\d+/, '$1width=300');
+          }
+        }
+      }
+
+      applyToTryoraConfig(normalizeUrl(fallbackMainUrl));
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', syncGarmentImage);
+      } else {
+        syncGarmentImage();
+      }
+
+      document.addEventListener('click', function(e) {
+        var btn = e.target && e.target.closest ? e.target.closest('#vestira-tryon-button') : null;
+        if (btn) {
+          syncGarmentImage();
+        }
+      }, true);
+    })();
+  </script>
+{% endif %}
+
 {% stylesheet %}
   .sticky-add-to-cart__bar {
     position: fixed;
